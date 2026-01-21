@@ -112,7 +112,6 @@ jobs:
             --region us-central1 \
             --service-account nifi-dev@kroton-analytics-dev.iam.gserviceaccount.com \
             --allow-unauthenticated \
-            --vpc-egress all-traffic \
             --cpu 1 \
             --memory 512Mi \
             --concurrency 10 \
