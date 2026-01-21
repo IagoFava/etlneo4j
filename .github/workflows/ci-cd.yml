@@ -110,6 +110,7 @@ jobs:
             --image ${IMAGE}:${{ github.sha }} \
             --platform managed \
             --region us-central1 \
+            --service-account nifi-dev@kroton-analytics-dev.iam.gserviceaccount.com \
             --allow-unauthenticated \
             --network vpc-martech-ai-dev \
             --subnet vpc-martech-ai-sub-dev \
