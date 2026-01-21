@@ -112,8 +112,6 @@ jobs:
             --region us-central1 \
             --service-account nifi-dev@kroton-analytics-dev.iam.gserviceaccount.com \
             --allow-unauthenticated \
-            --network vpc-martech-ai-dev \
-            --subnet vpc-martech-ai-sub-dev \
             --vpc-egress all-traffic \
             --cpu 1 \
             --memory 512Mi \
