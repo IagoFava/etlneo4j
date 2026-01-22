@@ -119,4 +119,4 @@ jobs:
             --min-instances 0 \
             --timeout 60 \
             --labels=cloudrunfunc=${SERVICE_NAME} \
-            --set-env-vars="ENVIRONMENT=${{ github.ref_name }},NEO4J_URI=${{ secrets.NEO4J_URI }},NEO4J_USER=${{ secrets.NEO4J_USER }},NEO4J_PASSWORD=${{ secrets.NEO4J_PASSWORD }},NEO4J_DATABASE=${{ secrets.NEO4J_DATABASE }}"
+            --set-env-vars="ENVIRONMENT=${{ github.ref_name }},NEO4J_URI=${{ vars.NEO4J_URI }},NEO4J_USER=${{ vars.NEO4J_USER }},NEO4J_PASSWORD=${{ secrets.NEO4J_PASSWORD }},NEO4J_DATABASE=${{ vars.NEO4J_DATABASE }}"
