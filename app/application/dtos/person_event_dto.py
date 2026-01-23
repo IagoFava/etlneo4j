@@ -1,7 +1,17 @@
 from dataclasses import dataclass
+from typing import Dict, List, Optional
 
-from app.domain.entities.event import Event
-from app.domain.entities.person import Person
+from app.domain.entities.entidades import (
+    Pessoa,
+    Inscricao,
+    Unidade,
+    Marca,
+    Curso,
+    Contrato,
+    Canal,
+    Escolaridade,
+    Modalidade,
+)
 
 
 @dataclass(frozen=True)
@@ -15,3 +25,5 @@ class PersonEventRow:
     canal: Optional[Canal]
     escolaridade: Optional[Escolaridade]
     modalidade: Optional[Modalidade]
+    # Lista de eventos processados: [{"event_name": "APROVADO", "timestamp": "2025-08-21T14:54:20.418Z"}, ...]
+    eventos_processados: Optional[List[Dict[str, str]]] = None

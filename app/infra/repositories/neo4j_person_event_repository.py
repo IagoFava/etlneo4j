@@ -13,8 +13,6 @@ UNWIND $rows AS row
 // PESSOA (entidade)
 // ----------------------------
 MERGE (p:Pessoa {cogna_id: row.pessoa.cogna_id})
-ON CREATE SET
-  p.created_at = datetime()
 SET
   p.name     = row.pessoa.name,
   p.surname  = row.pessoa.surname,
@@ -36,44 +34,18 @@ SET
   p.bairro         = CASE WHEN row.pessoa.bairro IS NULL OR row.pessoa.bairro = "" THEN NULL ELSE row.pessoa.bairro END,
   p.cidade         = CASE WHEN row.pessoa.cidade IS NULL OR row.pessoa.cidade = "" THEN NULL ELSE row.pessoa.cidade END,
   p.estado         = CASE WHEN row.pessoa.estado IS NULL OR row.pessoa.estado = "" THEN NULL ELSE row.pessoa.estado END,
-  p.numero_end     = CASE WHEN row.pessoa.numero_end IS NULL OR row.pessoa.numero_end = "" THEN NULL ELSE row.pessoa.numero_end END,
-
-  p.updated_at = datetime()
+  p.numero_end     = CASE WHEN row.pessoa.numero_end IS NULL OR row.pessoa.numero_end = "" THEN NULL ELSE row.pessoa.numero_end END
 
 // ----------------------------
 // INSCRICAO (entidade)
 // ----------------------------
 MERGE (i:Inscricao {bk: row.inscricao.bk})
-ON CREATE SET
-  i.created_at = datetime()
 SET
-  i.pessoa_cogna_id = row.inscricao.pessoa_cogna_id,
   i.sistema         = CASE WHEN row.inscricao.sistema IS NULL OR row.inscricao.sistema = "" THEN NULL ELSE row.inscricao.sistema END,
   i.id_oferta       = CASE WHEN row.inscricao.id_oferta IS NULL OR row.inscricao.id_oferta = "" THEN NULL ELSE row.inscricao.id_oferta END,
   i.tipo_ingresso   = CASE WHEN row.inscricao.tipo_ingresso IS NULL OR row.inscricao.tipo_ingresso = "" THEN NULL ELSE row.inscricao.tipo_ingresso END,
   i.insc_ciclo      = CASE WHEN row.inscricao.insc_ciclo IS NULL OR row.inscricao.insc_ciclo = "" THEN NULL ELSE row.inscricao.insc_ciclo END,
   i.periodo_captacao= CASE WHEN row.inscricao.periodo_captacao IS NULL OR row.inscricao.periodo_captacao = "" THEN NULL ELSE row.inscricao.periodo_captacao END,
-
-  i.dt_inscrito = CASE
-                    WHEN row.inscricao.dt_inscrito IS NULL OR row.inscricao.dt_inscrito = "" THEN NULL
-                    ELSE datetime(row.inscricao.dt_inscrito)
-                  END,
-  i.dt_aprovado = CASE
-                    WHEN row.inscricao.dt_aprovado IS NULL OR row.inscricao.dt_aprovado = "" THEN NULL
-                    ELSE datetime(row.inscricao.dt_aprovado)
-                  END,
-  i.dt_matricula = CASE
-                    WHEN row.inscricao.dt_matricula IS NULL OR row.inscricao.dt_matricula = "" THEN NULL
-                    ELSE datetime(row.inscricao.dt_matricula)
-                  END,
-  i.dt_aceite_contrato = CASE
-                    WHEN row.inscricao.dt_aceite_contrato IS NULL OR row.inscricao.dt_aceite_contrato = "" THEN NULL
-                    ELSE datetime(row.inscricao.dt_aceite_contrato)
-                  END,
-
-  i.fl_inscrito    = row.inscricao.fl_inscrito,
-  i.fl_aprovado    = row.inscricao.fl_aprovado,
-  i.fl_matriculado = row.inscricao.fl_matriculado,
 
   i.status_ciclo_de_vida   = CASE WHEN row.inscricao.status_ciclo_de_vida IS NULL OR row.inscricao.status_ciclo_de_vida = "" THEN NULL ELSE row.inscricao.status_ciclo_de_vida END,
   i.status_step_do_funil   = CASE WHEN row.inscricao.status_step_do_funil IS NULL OR row.inscricao.status_step_do_funil = "" THEN NULL ELSE row.inscricao.status_step_do_funil END,
@@ -83,48 +55,81 @@ SET
   i.latest_event_timestamp = CASE
                                WHEN row.inscricao.latest_event_timestamp IS NULL OR row.inscricao.latest_event_timestamp = "" THEN NULL
                                ELSE datetime(row.inscricao.latest_event_timestamp)
-                             END,
-
-  i.updated_at = datetime()
-
-// ----------------------------
-// RELACIONAMENTO BASE (Pessoa -> Inscricao)
-// ----------------------------
-MERGE (p)-[ti:TEM_INSCRICAO {bk: row.inscricao.bk}]->(i)
-ON CREATE SET
-  ti.created_at = datetime()
-SET
-  ti.updated_at = datetime()
+                             END
 
 // ----------------------------
 // STATUS (associa Pessoa por INSCRITO/APROVADO/MATRICULADO/ACEITE_CONTRATO)
+// Baseado nos event_name dos eventos processados
 // ----------------------------
-FOREACH (_ IN CASE WHEN row.inscricao.dt_inscrito IS NULL OR row.inscricao.dt_inscrito = "" THEN [] ELSE [1] END |
-  MERGE (p)-[r:INSCRITO {bk: row.inscricao.bk}]->(i)
-  ON CREATE SET r.created_at = datetime()
-  SET r.timestamp = datetime(row.inscricao.dt_inscrito),
-      r.updated_at = datetime()
+WITH row, p, i
+UNWIND CASE WHEN row.eventos_processados IS NULL THEN [] ELSE row.eventos_processados END AS evento
+WITH row, p, i, evento
+WHERE evento.event_name IN ["INSCRITO", "APROVADO", "MATRICULADO", "ACEITE_CONTRATO"]
+WITH row, p, i, evento
+FOREACH (_ IN CASE WHEN evento.event_name = "INSCRITO" THEN [1] ELSE [] END |
+  MERGE (p)-[r:INSCRITO]->(i)
+  SET r.dt_inscrito = CASE 
+    WHEN evento.timestamp IS NULL OR evento.timestamp = "" THEN r.dt_inscrito
+    ELSE datetime(evento.timestamp)
+  END
+)
+FOREACH (_ IN CASE WHEN evento.event_name = "APROVADO" THEN [1] ELSE [] END |
+  MERGE (p)-[r:APROVADO]->(i)
+  SET r.dt_aprovado = CASE 
+    WHEN evento.timestamp IS NULL OR evento.timestamp = "" THEN r.dt_aprovado
+    ELSE datetime(evento.timestamp)
+  END
+)
+FOREACH (_ IN CASE WHEN evento.event_name = "MATRICULADO" THEN [1] ELSE [] END |
+  MERGE (p)-[r:MATRICULADO]->(i)
+  SET r.dt_matriculado = CASE 
+    WHEN evento.timestamp IS NULL OR evento.timestamp = "" THEN r.dt_matriculado
+    ELSE datetime(evento.timestamp)
+  END
+)
+FOREACH (_ IN CASE WHEN evento.event_name = "ACEITE_CONTRATO" THEN [1] ELSE [] END |
+  MERGE (p)-[r:ACEITE_CONTRATO]->(i)
+)
+WITH row, p, i
+
+// Fallback: Se não houver eventos_processados, usa os timestamps antigos (compatibilidade)
+FOREACH (_ IN CASE 
+  WHEN (row.eventos_processados IS NULL OR size(row.eventos_processados) = 0) 
+       AND row.inscricao.dt_inscrito IS NOT NULL 
+       AND row.inscricao.dt_inscrito <> "" 
+  THEN [1] ELSE [] 
+END |
+  MERGE (p)-[r:INSCRITO]->(i)
+  SET r.dt_inscrito = datetime(row.inscricao.dt_inscrito)
 )
 
-FOREACH (_ IN CASE WHEN row.inscricao.dt_aprovado IS NULL OR row.inscricao.dt_aprovado = "" THEN [] ELSE [1] END |
-  MERGE (p)-[r:APROVADO {bk: row.inscricao.bk}]->(i)
-  ON CREATE SET r.created_at = datetime()
-  SET r.timestamp = datetime(row.inscricao.dt_aprovado),
-      r.updated_at = datetime()
+FOREACH (_ IN CASE 
+  WHEN (row.eventos_processados IS NULL OR size(row.eventos_processados) = 0) 
+       AND row.inscricao.dt_aprovado IS NOT NULL 
+       AND row.inscricao.dt_aprovado <> "" 
+  THEN [1] ELSE [] 
+END |
+  MERGE (p)-[r:APROVADO]->(i)
+  SET r.dt_aprovado = datetime(row.inscricao.dt_aprovado)
 )
 
-FOREACH (_ IN CASE WHEN row.inscricao.dt_matricula IS NULL OR row.inscricao.dt_matricula = "" THEN [] ELSE [1] END |
-  MERGE (p)-[r:MATRICULADO {bk: row.inscricao.bk}]->(i)
-  ON CREATE SET r.created_at = datetime()
-  SET r.timestamp = datetime(row.inscricao.dt_matricula),
-      r.updated_at = datetime()
+FOREACH (_ IN CASE 
+  WHEN (row.eventos_processados IS NULL OR size(row.eventos_processados) = 0) 
+       AND row.inscricao.dt_matricula IS NOT NULL 
+       AND row.inscricao.dt_matricula <> "" 
+  THEN [1] ELSE [] 
+END |
+  MERGE (p)-[r:MATRICULADO]->(i)
+  SET r.dt_matriculado = datetime(row.inscricao.dt_matricula)
 )
 
-FOREACH (_ IN CASE WHEN row.inscricao.dt_aceite_contrato IS NULL OR row.inscricao.dt_aceite_contrato = "" THEN [] ELSE [1] END |
-  MERGE (p)-[r:ACEITE_CONTRATO {bk: row.inscricao.bk}]->(i)
-  ON CREATE SET r.created_at = datetime()
-  SET r.timestamp = datetime(row.inscricao.dt_aceite_contrato),
-      r.updated_at = datetime()
+FOREACH (_ IN CASE 
+  WHEN (row.eventos_processados IS NULL OR size(row.eventos_processados) = 0) 
+       AND row.inscricao.dt_aceite_contrato IS NOT NULL 
+       AND row.inscricao.dt_aceite_contrato <> "" 
+  THEN [1] ELSE [] 
+END |
+  MERGE (p)-[r:ACEITE_CONTRATO]->(i)
 )
 
 WITH row, p, i,
@@ -142,14 +147,10 @@ WITH row, p, i,
 // ----------------------------
 FOREACH (_ IN CASE WHEN row.unidade IS NULL OR row.unidade.id_unidade IS NULL OR row.unidade.id_unidade = "" THEN [] ELSE [1] END |
   MERGE (u:Unidade {id_unidade: row.unidade.id_unidade})
-  ON CREATE SET u.created_at = datetime()
   SET
     u.nome_unidade = CASE WHEN row.unidade.nome_unidade IS NULL OR row.unidade.nome_unidade = "" THEN NULL ELSE row.unidade.nome_unidade END,
-    u.cep_unidade  = CASE WHEN row.unidade.cep_unidade  IS NULL OR row.unidade.cep_unidade  = "" THEN NULL ELSE row.unidade.cep_unidade  END,
-    u.updated_at   = datetime()
+    u.cep_unidade  = CASE WHEN row.unidade.cep_unidade  IS NULL OR row.unidade.cep_unidade  = "" THEN NULL ELSE row.unidade.cep_unidade  END
   MERGE (i)-[ru:NA_UNIDADE]->(u)
-  ON CREATE SET ru.created_at = datetime()
-  SET ru.updated_at = datetime()
 )
 
 // ----------------------------
@@ -157,11 +158,7 @@ FOREACH (_ IN CASE WHEN row.unidade IS NULL OR row.unidade.id_unidade IS NULL OR
 // ----------------------------
 FOREACH (_ IN CASE WHEN row.marca IS NULL OR row.marca.nome IS NULL OR row.marca.nome = "" THEN [] ELSE [1] END |
   MERGE (m:Marca {nome: row.marca.nome})
-  ON CREATE SET m.created_at = datetime()
-  SET m.updated_at = datetime()
   MERGE (i)-[rm:DA_MARCA]->(m)
-  ON CREATE SET rm.created_at = datetime()
-  SET rm.updated_at = datetime()
 )
 
 // ----------------------------
@@ -170,7 +167,6 @@ FOREACH (_ IN CASE WHEN row.marca IS NULL OR row.marca.nome IS NULL OR row.marca
 // ----------------------------
 FOREACH (_ IN CASE WHEN curso_key IS NULL OR curso_key = "" THEN [] ELSE [1] END |
   MERGE (c:Curso {curso_key: curso_key})
-  ON CREATE SET c.created_at = datetime()
   SET
     c.nome             = row.curso.nome,
     c.area_conhecimento= CASE WHEN row.curso.area_conhecimento IS NULL OR row.curso.area_conhecimento = "" THEN NULL ELSE row.curso.area_conhecimento END,
@@ -180,67 +176,32 @@ FOREACH (_ IN CASE WHEN curso_key IS NULL OR curso_key = "" THEN [] ELSE [1] END
     c.top_course       = CASE WHEN row.curso.top_course IS NULL OR row.curso.top_course = "" THEN NULL ELSE row.curso.top_course END,
     c.all_courses      = CASE WHEN row.curso.all_courses IS NULL OR row.curso.all_courses = "" THEN NULL ELSE row.curso.all_courses END,
     c.curso_interesse  = CASE WHEN row.curso.curso_interesse IS NULL OR row.curso.curso_interesse = "" THEN NULL ELSE row.curso.curso_interesse END,
-    c.curso_matricula  = CASE WHEN row.curso.curso_matricula IS NULL OR row.curso.curso_matricula = "" THEN NULL ELSE row.curso.curso_matricula END,
-    c.updated_at       = datetime()
+    c.curso_matricula  = CASE WHEN row.curso.curso_matricula IS NULL OR row.curso.curso_matricula = "" THEN NULL ELSE row.curso.curso_matricula END
   MERGE (i)-[rc:DO_CURSO]->(c)
-  ON CREATE SET rc.created_at = datetime()
-  SET rc.updated_at = datetime()
 
   // ESCOLARIDADE
-  FOREACH (__ IN CASE WHEN row.escolaridade IS NULL THEN [] ELSE [1] END |
-    MERGE (es:Escolaridade {curso_key: curso_key})
-    ON CREATE SET es.created_at = datetime()
-    SET
-      es.curso_nome      = row.escolaridade.curso_nome,
-      es.nivel_academico = CASE WHEN row.escolaridade.nivel_academico IS NULL OR row.escolaridade.nivel_academico = "" THEN NULL ELSE row.escolaridade.nivel_academico END,
-      es.escolaridade    = CASE WHEN row.escolaridade.escolaridade IS NULL OR row.escolaridade.escolaridade = "" THEN NULL ELSE row.escolaridade.escolaridade END,
-      es.ano_ensino_medio= CASE WHEN row.escolaridade.ano_ensino_medio IS NULL THEN NULL ELSE toInteger(row.escolaridade.ano_ensino_medio) END,
-      es.nota_enem       = row.escolaridade.nota_enem,
-      es.updated_at      = datetime()
+  FOREACH (__ IN CASE WHEN row.escolaridade IS NULL OR row.escolaridade.nivel_academico IS NULL OR row.escolaridade.nivel_academico = "" THEN [] ELSE [1] END |
+    MERGE (es:Escolaridade {nivel_academico: row.escolaridade.nivel_academico})
     MERGE (c)-[res:TEM_ESCOLARIDADE]->(es)
-    ON CREATE SET res.created_at = datetime()
-    SET res.updated_at = datetime()
   )
 
   // MODALIDADE
-  FOREACH (__ IN CASE WHEN row.modalidade IS NULL THEN [] ELSE [1] END |
-    MERGE (mo:Modalidade {curso_key: curso_key})
-    ON CREATE SET mo.created_at = datetime()
-    SET
-      mo.curso_nome            = row.modalidade.curso_nome,
-      mo.modalidade            = CASE WHEN row.modalidade.modalidade IS NULL OR row.modalidade.modalidade = "" THEN NULL ELSE row.modalidade.modalidade END,
-      mo.sub_modalidade        = CASE WHEN row.modalidade.sub_modalidade IS NULL OR row.modalidade.sub_modalidade = "" THEN NULL ELSE row.modalidade.sub_modalidade END,
-      mo.modalidade_comercial  = CASE WHEN row.modalidade.modalidade_comercial IS NULL OR row.modalidade.modalidade_comercial = "" THEN NULL ELSE row.modalidade.modalidade_comercial END,
-      mo.interesse_modalidade  = CASE WHEN row.modalidade.interesse_modalidade IS NULL OR row.modalidade.interesse_modalidade = "" THEN NULL ELSE row.modalidade.interesse_modalidade END,
-      mo.updated_at            = datetime()
+  FOREACH (__ IN CASE WHEN row.modalidade IS NULL OR row.modalidade.modalidade IS NULL OR row.modalidade.modalidade = "" THEN [] ELSE [1] END |
+    MERGE (mo:Modalidade {modalidade: row.modalidade.modalidade})
     MERGE (c)-[rmo:TEM_MODALIDADE]->(mo)
-    ON CREATE SET rmo.created_at = datetime()
-    SET rmo.updated_at = datetime()
   )
 )
 
 // ----------------------------
 // CONTRATO (associa a Inscricao)
 // ----------------------------
-FOREACH (_ IN CASE WHEN row.contrato IS NULL THEN [] ELSE [1] END |
-  MERGE (ct:Contrato {inscricao_bk: row.inscricao.bk})
-  ON CREATE SET ct.created_at = datetime()
+FOREACH (_ IN CASE WHEN row.contrato IS NULL OR row.contrato.link_area_do_candidato IS NULL OR row.contrato.link_area_do_candidato = "" THEN [] ELSE [1] END |
+  MERGE (ct:Contrato {link_area_do_candidato: row.contrato.link_area_do_candidato})
   SET
-    ct.link_contrato   = CASE WHEN row.contrato.link_contrato IS NULL OR row.contrato.link_contrato = "" THEN NULL ELSE row.contrato.link_contrato END,
     ct.status_contrato = CASE WHEN row.contrato.status_contrato IS NULL OR row.contrato.status_contrato = "" THEN NULL ELSE row.contrato.status_contrato END,
-    ct.link_checkout   = CASE WHEN row.contrato.link_checkout IS NULL OR row.contrato.link_checkout = "" THEN NULL ELSE row.contrato.link_checkout END,
-    ct.metodo_pagamento= CASE WHEN row.contrato.metodo_pagamento IS NULL OR row.contrato.metodo_pagamento = "" THEN NULL ELSE row.contrato.metodo_pagamento END,
-    ct.amount          = CASE WHEN row.contrato.amount IS NULL OR row.contrato.amount = "" THEN NULL ELSE row.contrato.amount END,
-    ct.valor_matricula = CASE WHEN row.contrato.valor_matricula IS NULL THEN NULL ELSE toInteger(row.contrato.valor_matricula) END,
-    ct.valor_mensalidade = CASE WHEN row.contrato.valor_mensalidade IS NULL THEN NULL ELSE toInteger(row.contrato.valor_mensalidade) END,
-    ct.status_pagamento= CASE WHEN row.contrato.status_pagamento IS NULL OR row.contrato.status_pagamento = "" THEN NULL ELSE row.contrato.status_pagamento END,
-    ct.customer_id     = CASE WHEN row.contrato.customer_id IS NULL OR row.contrato.customer_id = "" THEN NULL ELSE row.contrato.customer_id END,
-    ct.customer_from   = CASE WHEN row.contrato.customer_from IS NULL OR row.contrato.customer_from = "" THEN NULL ELSE row.contrato.customer_from END,
-    ct.link_area_do_candidato = CASE WHEN row.contrato.link_area_do_candidato IS NULL OR row.contrato.link_area_do_candidato = "" THEN NULL ELSE row.contrato.link_area_do_candidato END,
-    ct.updated_at      = datetime()
+    ct.status_pagamento = CASE WHEN row.contrato.status_pagamento IS NULL OR row.contrato.status_pagamento = "" THEN NULL ELSE row.contrato.status_pagamento END,
+    ct.valor_mensalidade = CASE WHEN row.contrato.valor_mensalidade IS NULL THEN NULL ELSE toInteger(row.contrato.valor_mensalidade) END
   MERGE (i)-[rct:TEM_CONTRATO]->(ct)
-  ON CREATE SET rct.created_at = datetime()
-  SET rct.updated_at = datetime()
 )
 
 // ----------------------------
@@ -248,7 +209,6 @@ FOREACH (_ IN CASE WHEN row.contrato IS NULL THEN [] ELSE [1] END |
 // ----------------------------
 FOREACH (_ IN CASE WHEN canal_key IS NULL OR canal_key = "" THEN [] ELSE [1] END |
   MERGE (ch:Canal {canal_key: canal_key})
-  ON CREATE SET ch.created_at = datetime()
   SET
     ch.origem           = row.canal.origem,
     ch.chave_canal_vendas = row.canal.chave_canal_vendas,
@@ -267,12 +227,8 @@ FOREACH (_ IN CASE WHEN canal_key IS NULL OR canal_key = "" THEN [] ELSE [1] END
     ch.seller_name      = CASE WHEN row.canal.seller_name IS NULL OR row.canal.seller_name = "" THEN NULL ELSE row.canal.seller_name END,
     ch.seller_email     = CASE WHEN row.canal.seller_email IS NULL OR row.canal.seller_email = "" THEN NULL ELSE row.canal.seller_email END,
     ch.seller_cellphone = CASE WHEN row.canal.seller_cellphone IS NULL OR row.canal.seller_cellphone = "" THEN NULL ELSE row.canal.seller_cellphone END,
-    ch.customer_phone   = CASE WHEN row.canal.customer_phone IS NULL OR row.canal.customer_phone = "" THEN NULL ELSE row.canal.customer_phone END,
-
-    ch.updated_at       = datetime()
+    ch.customer_phone   = CASE WHEN row.canal.customer_phone IS NULL OR row.canal.customer_phone = "" THEN NULL ELSE row.canal.customer_phone END
   MERGE (i)-[rch:VIA_CANAL]->(ch)
-  ON CREATE SET rch.created_at = datetime()
-  SET rch.updated_at = datetime()
 )
 
 RETURN count(*) AS total
@@ -290,7 +246,19 @@ class Neo4jPersonEventRepository(PersonEventRepository):
             return 0
 
         cypher_rows = [
-            {"person": asdict(row.person), "event": asdict(row.event)} for row in rows
+            {
+                "pessoa": asdict(row.pessoa),
+                "inscricao": asdict(row.inscricao),
+                "unidade": asdict(row.unidade) if row.unidade else None,
+                "marca": asdict(row.marca) if row.marca else None,
+                "curso": asdict(row.curso) if row.curso else None,
+                "contrato": asdict(row.contrato) if row.contrato else None,
+                "canal": asdict(row.canal) if row.canal else None,
+                "escolaridade": asdict(row.escolaridade) if row.escolaridade else None,
+                "modalidade": asdict(row.modalidade) if row.modalidade else None,
+                "eventos_processados": row.eventos_processados if row.eventos_processados else None,
+            }
+            for row in rows
         ]
 
         with self._driver.session(database=self._database) as session:

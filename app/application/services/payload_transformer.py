@@ -2,15 +2,17 @@ import json
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.domain.entities.pessoa import Pessoa
-from app.domain.entities.inscricao import Inscricao
-from app.domain.entities.unidade import Unidade
-from app.domain.entities.marca import Marca
-from app.domain.entities.curso import Curso
-from app.domain.entities.contrato import Contrato
-from app.domain.entities.canal import Canal
-from app.domain.entities.escolaridade import Escolaridade
-from app.domain.entities.modalidade import Modalidade
+from app.domain.entities.entidades import (
+    Pessoa,
+    Inscricao,
+    Unidade,
+    Marca,
+    Curso,
+    Contrato,
+    Canal,
+    Escolaridade,
+    Modalidade,
+)
 
 
 # Substitui o antigo PersonEventRow (que dependia de Event)
@@ -25,6 +27,8 @@ class PessoaInscricaoRow:
     canal: Optional[Canal]
     escolaridade: Optional[Escolaridade]
     modalidade: Optional[Modalidade]
+    # Lista de eventos processados: [{"event_name": "APROVADO", "timestamp": "2025-08-21T14:54:20.418Z"}, ...]
+    eventos_processados: Optional[List[Dict[str, str]]] = None
 
 
 def _get(source: Dict[str, Any], path: str, default=None):
@@ -168,11 +172,30 @@ class PayloadTransformer:
 
                 # status -> timestamp (para INSCRITO/APROVADO/MATRICULADO/ACEITE_CONTRATO)
                 status_events: Dict[str, str] = {}
+                # Lista de eventos processados para criar relacionamentos baseados em event_name
+                eventos_processados: List[Dict[str, str]] = []
+                eventos_validos = {"INSCRITO", "APROVADO", "MATRICULADO", "ACEITE_CONTRATO"}
+                
                 for ev in bk_events:
                     en = _normalize_event_name(ev.get("event_name", ""))
                     ts = _normalize_str(ev.get("timestamp", ""))
                     if en and ts:
                         status_events[en] = ts
+                        # Coleta eventos válidos para criar relacionamentos
+                        # Aceita variações como "APROVADO_2", "APROVADO2", "aprovado_2", etc.
+                        # Extrai o nome base do evento (remove sufixos numéricos e underscores)
+                        event_base = en
+                        # Remove sufixos como "_2", "2", "_3", etc.
+                        for sufixo in ["_2", "_3", "_4", "_5", "2", "3", "4", "5"]:
+                            if event_base.endswith(sufixo):
+                                event_base = event_base[:-len(sufixo)]
+                                break
+                        # Verifica se o evento base está na lista de válidos
+                        if event_base in eventos_validos:
+                            eventos_processados.append({
+                                "event_name": event_base,  # Usa a versão base (APROVADO, não APROVADO_2)
+                                "timestamp": ts
+                            })
 
                 latest_event_name = _normalize_event_name(last_ev.get("event_name", "")) if last_ev else None
                 latest_event_ts = _normalize_str(last_ev.get("timestamp", "")) if last_ev else None
@@ -337,6 +360,7 @@ class PayloadTransformer:
                         canal=canal,
                         escolaridade=escolaridade,
                         modalidade=modalidade,
+                        eventos_processados=eventos_processados if eventos_processados else None,
                     )
                 )
 
